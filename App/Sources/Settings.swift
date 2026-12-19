@@ -1,16 +1,127 @@
 import Foundation
 import Security
 
-/// The two API keys, in the Keychain (this device only).
+/// The language you speak in and Claude replies in (the screens are English only).
+enum Language: String, CaseIterable, Identifiable {
+    case greek = "el", english = "en"
+    var id: String { rawValue }
+    var name: String { self == .greek ? "Greek" : "English" }
+    /// Speech recognition and Apple voice.
+    var locale: String { self == .greek ? "el-GR" : "en-US" }
+}
+
+/// Claude models offered in Settings.
+enum ClaudeModel: String, CaseIterable, Identifiable {
+    case haiku = "claude-haiku-5-5"
+    case sonnet = "claude-sonnet-5-5"
+    case opus = "claude-opus-5-5"
+    case fable = "claude-fable-5-2"
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .haiku: return "Haiku 5.5"
+        case .sonnet: return "Sonnet 5.5"
+        case .opus: return "Opus 5.5"
+        case .fable: return "Fable 5.2"
+        }
+    }
+
+    var note: String {
+        switch self {
+        case .haiku: return "Fastest and cheapest"
+        case .sonnet: return "Balance of speed and quality"
+        case .opus: return "Smarter, a bit slower"
+        case .fable: return "Most capable, pricey and slow"
+        }
+    }
+
+    /// Server-side refusal fallback; Haiku has none.
+    var hasFallback: Bool { self != .haiku }
+}
+
+enum Effort: String, CaseIterable, Identifiable {
+    case low, medium, high
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .low: return "Low (faster)"
+        case .medium: return "Medium"
+        case .high: return "High (more careful)"
+        }
+    }
+}
+
+/// A voice to pick in Settings: Apple's built-in voice or an ElevenLabs voice.
+struct VoiceOption: Identifiable, Hashable {
+    let id: String
+    let name: String
+
+    static let apple = VoiceOption(id: "apple", name: "Apple")
+
+    /// Two ElevenLabs voices per language (all multilingual, through the Flash model).
+    static func elevenLabs(for language: Language) -> [VoiceOption] {
+        switch language {
+        case .greek:
+            return [VoiceOption(id: "onwK4e9ZLuTAKqWW03F9", name: "Daniel (male)"),
+                    VoiceOption(id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah (female)")]
+        case .english:
+            return [VoiceOption(id: "JBFqnCBsd6RMkjVDRZzb", name: "George (male, British)"),
+                    VoiceOption(id: "Xb7hH8MSUJpSbSDYk0k2", name: "Alice (female, British)")]
+        }
+    }
+}
+
+/// API keys in the Keychain (this device only); everything else in UserDefaults.
 @MainActor
 final class Settings: ObservableObject {
     @Published var anthropicKey: String { didSet { Keychain.set(anthropicKey, for: "anthropic") } }
     @Published var elevenLabsKey: String { didSet { Keychain.set(elevenLabsKey, for: "elevenlabs") } }
 
+    @Published var language: Language { didSet { save(language.rawValue, "language") } }
+    @Published var model: ClaudeModel { didSet { save(model.rawValue, "model") } }
+    @Published var effort: Effort { didSet { save(effort.rawValue, "effort") } }
+    @Published var webSearch: Bool { didSet { save(webSearch, "webSearch") } }
+    /// Voice per language: "apple" or an ElevenLabs voice ID.
+    @Published var voiceGreek: String { didSet { save(voiceGreek, "voice.el") } }
+    @Published var voiceEnglish: String { didSet { save(voiceEnglish, "voice.en") } }
+    /// Minutes of quiet after which the conversation is forgotten.
+    @Published var memoryMinutes: Int { didSet { save(memoryMinutes, "memoryMinutes") } }
+    /// Seconds of silence that end a question.
+    @Published var pause: Double { didSet { save(pause, "pause") } }
+    /// Words like "look" bring in the camera after a plain tap.
+    @Published var lookWords: Bool { didSet { save(lookWords, "lookWords") } }
+
     init() {
+        let d = UserDefaults.standard
         anthropicKey = Keychain.get("anthropic") ?? ""
         elevenLabsKey = Keychain.get("elevenlabs") ?? ""
+        language = d.string(forKey: "language").flatMap(Language.init) ?? .english
+        model = d.string(forKey: "model").flatMap(ClaudeModel.init) ?? .sonnet
+        effort = d.string(forKey: "effort").flatMap(Effort.init) ?? .medium
+        webSearch = d.object(forKey: "webSearch") as? Bool ?? true
+        voiceGreek = d.string(forKey: "voice.el") ?? VoiceOption.elevenLabs(for: .greek)[0].id
+        voiceEnglish = d.string(forKey: "voice.en") ?? VoiceOption.elevenLabs(for: .english)[0].id
+        memoryMinutes = d.object(forKey: "memoryMinutes") as? Int ?? 5
+        pause = d.object(forKey: "pause") as? Double ?? 1.1
+        lookWords = d.object(forKey: "lookWords") as? Bool ?? true
     }
+
+    /// The voice for the current language.
+    var voice: String {
+        get { language == .greek ? voiceGreek : voiceEnglish }
+        set { if language == .greek { voiceGreek = newValue } else { voiceEnglish = newValue } }
+    }
+
+    private func save(_ value: Any, _ key: String) { UserDefaults.standard.set(value, forKey: key) }
+}
+
+/// Text in the chosen language: `"English"`.
+enum L {
+    static var language: Language {
+        UserDefaults.standard.string(forKey: "language").flatMap(Language.init) ?? .english
+    }
+    static func t(_ greek: String, _ english: String) -> String { language == .greek ? greek : english }
 }
 
 enum Keychain {

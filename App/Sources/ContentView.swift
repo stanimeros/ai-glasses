@@ -54,10 +54,10 @@ struct ContentView: View {
 
     private var caption: String {
         switch assistant.phase {
-        case .idle: return "Πάτα στα γυαλιά ή εδώ"
-        case .listening: return "Σε ακούω…"
-        case .thinking: return "Σκέφτομαι…"
-        case .speaking: return "Μιλάω"
+        case .idle: return "Tap the glasses or here"
+        case .listening: return "Listening…"
+        case .thinking: return "Thinking…"
+        case .speaking: return "Speaking"
         }
     }
 }
@@ -106,10 +106,10 @@ private struct GlassesBadge: View {
 
     private var label: String {
         switch glasses.status {
-        case .off: return "Σύνδεση γυαλιών"
-        case .needsApproval: return "Έγκρινε στο Meta AI"
-        case .connecting: return "Συνδέομαι…"
-        case .connected: return "Γυαλιά"
+        case .off: return "Connect glasses"
+        case .needsApproval: return "Approve in Meta AI"
+        case .connecting: return "Connecting…"
+        case .connected: return "Glasses"
         case .failed(let why): return why
         }
     }
@@ -131,17 +131,51 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Claude") {
-                    SecureField("API key (sk-ant-…)", text: $settings.anthropicKey)
+                Section {
+                    Picker("Language", selection: $settings.language) {
+                        ForEach(Language.allCases) { Text($0.name).tag($0) }
+                    }
+                } footer: {
+                    Text("Language you speak in and Claude replies in.")
                 }
+
+                Section {
+                    SecureField("API key (sk-ant-…)", text: $settings.anthropicKey)
+                    Picker("Model", selection: $settings.model) {
+                        ForEach(ClaudeModel.allCases) { Text($0.name).tag($0) }
+                    }
+                    Picker("Effort", selection: $settings.effort) {
+                        ForEach(Effort.allCases) { Text($0.name).tag($0) }
+                    }
+                    Toggle("Web search", isOn: $settings.webSearch)
+                } header: { Text("Claude") } footer: {
+                    Text(settings.model.note)
+                }
+
                 Section {
                     SecureField("ElevenLabs API key", text: $settings.elevenLabsKey)
-                } header: { Text("Φωνή") } footer: {
-                    Text("Χωρίς ElevenLabs key μιλάει η ελληνική φωνή της Apple.")
+                    Picker("Voice", selection: $settings.voice) {
+                        ForEach(VoiceOption.elevenLabs(for: settings.language)) { Text($0.name).tag($0.id) }
+                        Text(VoiceOption.apple.name).tag(VoiceOption.apple.id)
+                    }
+                } header: { Text("Voice") } footer: {
+                    Text("Without an ElevenLabs key, Apple's voice speaks.")
+                }
+
+                Section("Conversation") {
+                    Picker("Stop listening after", selection: $settings.pause) {
+                        Text("0.8 s pause").tag(0.8)
+                        Text("1.1 s pause").tag(1.1)
+                        Text("1.6 s pause").tag(1.6)
+                    }
+                    Picker("Remembers for", selection: $settings.memoryMinutes) {
+                        ForEach([1, 5, 15, 60], id: \.self) { Text("\($0) min").tag($0) }
+                    }
+                    Toggle("Camera on words like \"look\"", isOn: $settings.lookWords)
                 }
             }
-            .navigationTitle("Ρυθμίσεις")
-            .toolbar { Button("Τέλος") { dismiss() } }
+            .navigationTitle("Settings")
+            .toolbar { Button("Done") { dismiss() } }
         }
     }
 }

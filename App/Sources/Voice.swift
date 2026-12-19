@@ -1,12 +1,14 @@
 import AVFoundation
 
 /// Speaks the reply sentence by sentence while Claude is still writing it.
-/// ElevenLabs Flash (multilingual, low latency) when there's a key, otherwise Apple's Greek voice.
+/// ElevenLabs Flash (multilingual, low latency) when there's a key and an ElevenLabs voice is chosen,
+/// otherwise Apple's voice for the language.
 @MainActor
 final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     var elevenLabsKey = ""
-    /// ElevenLabs "Daniel": calm, deep British male. Speaks Greek through the multilingual Flash model.
-    private let voiceID = "onwK4e9ZLuTAKqWW03F9"
+    /// "apple" or an ElevenLabs voice ID (see `VoiceOption`).
+    var voiceID = VoiceOption.apple.id
+    var language: Language = .english
     /// Called once per reply when the first sound is queued (for timing logs).
     var firstAudio: (() -> Void)?
 
@@ -75,7 +77,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
                 continue
             }
             let sentence = queue.removeFirst()
-            if elevenLabsKey.isEmpty {
+            if elevenLabsKey.isEmpty || voiceID == VoiceOption.apple.id {
                 await speakApple(sentence)
             } else if !(await streamElevenLabs(sentence)) {
                 await speakApple(sentence) // network or quota problem: don't go silent
@@ -92,7 +94,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         request.setValue(elevenLabsKey, forHTTPHeaderField: "xi-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "text": text, "model_id": "eleven_flash_v2_5", "language_code": "el",
+            "text": text, "model_id": "eleven_flash_v2_5", "language_code": language.rawValue,
         ])
         do {
             let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -124,8 +126,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     private func speakApple(_ text: String) async {
         await Audio.shared.waitUntilPlayed()
         let u = AVSpeechUtterance(string: text)
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "el-GR" }
-        u.voice = voices.max(by: { $0.quality.rawValue < $1.quality.rawValue }) ?? AVSpeechSynthesisVoice(language: "el-GR")
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == language.locale }
+        u.voice = voices.max(by: { $0.quality.rawValue < $1.quality.rawValue }) ?? AVSpeechSynthesisVoice(language: language.locale)
         firstAudio?(); firstAudio = nil
         await withCheckedContinuation { c in
             appleDone = c

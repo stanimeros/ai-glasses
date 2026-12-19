@@ -1,7 +1,7 @@
 import AVFoundation
 import Speech
 
-/// Greek speech to text with Apple's recognizer, streaming from the glasses mic.
+/// Speech to text (Greek or English) with Apple's recognizer, streaming from the glasses mic.
 /// Ends after a short pause, on a second press, or if nothing is said.
 @MainActor
 final class Listener {
@@ -9,8 +9,8 @@ final class Listener {
         case unavailable, notAuthorized
         var errorDescription: String? {
             switch self {
-            case .unavailable: return "Η αναγνώριση ελληνικών δεν είναι διαθέσιμη τώρα."
-            case .notAuthorized: return "Δώσε άδεια για μικρόφωνο και αναγνώριση ομιλίας στις Ρυθμίσεις."
+            case .unavailable: return "Speech recognition isn't available right now."
+            case .notAuthorized: return "Allow microphone and speech recognition in Settings."
             }
         }
     }
@@ -19,7 +19,8 @@ final class Listener {
     /// Silence after speech that ends the request.
     var pause: TimeInterval = 1.1
 
-    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "el-GR"))
+    var language: Language = .english
+    private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var timer: Task<Void, Never>?
@@ -39,6 +40,9 @@ final class Listener {
     /// Listen until the user stops talking. Returns "" if nothing was said.
     func listen() async throws -> String {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else { throw Failure.notAuthorized }
+        if recognizer?.locale.identifier != language.locale {
+            recognizer = SFSpeechRecognizer(locale: Locale(identifier: language.locale))
+        }
         guard let recognizer, recognizer.isAvailable else { throw Failure.unavailable }
 
         let request = SFSpeechAudioBufferRecognitionRequest()

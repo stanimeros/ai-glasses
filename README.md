@@ -1,21 +1,21 @@
 # AI Glasses
 
-A Greek voice assistant for Ray-Ban Meta glasses. You press a button on the glasses and speak. The app sends what you
+A voice assistant for Ray-Ban Meta glasses, in English or Greek. You press a button on the glasses and speak. The app sends what you
 said to Claude (and, if asked, a photo from the glasses camera) and the reply plays through the glasses speakers. The
 iPhone talks directly to the APIs, so there is no server and the Mac doesn't need to be on.
 
 ```
-Glasses button ─▶ iPhone: Greek speech recognition (Apple) ─▶ Claude API (streaming)
+Glasses button ─▶ iPhone: speech recognition (Apple)        ─▶ Claude API (streaming)
                                                                │
 Glasses speakers ◀─ ElevenLabs Flash (or Apple voice), sentence by sentence
 ```
 
 ## Using it
 - **Tap the touchpad** (or the action button): speak. It sends when you stop talking. Tap again to send right away.
-- **Capture button**: same, with a photo from the camera ("τι βλέπω;", "διάβασε αυτό"). Words like «κοίτα» or
-  «τι είναι αυτό» also bring in the camera after a plain tap.
+- **Capture button**: same, with a photo from the camera ("what am I looking at?", "read this"). Words like "look"
+  or "what is this" (or «κοίτα», «τι είναι αυτό» in Greek) also bring in the camera after a plain tap.
 - **Tap while it's talking**: it stops and listens again.
-- It remembers the conversation for 5 minutes.
+- It remembers the conversation for 5 minutes (change it in Settings).
 
 ## Setup
 1. Install Xcode 26.4+, plus `brew install xcodegen`.
@@ -23,8 +23,20 @@ Glasses speakers ◀─ ElevenLabs Flash (or Apple voice), sentence by sentence
 3. `xcodegen generate`, then open `AIGlasses.xcodeproj` and Run on the iPhone (or use the commands below).
 4. Meta AI app: Developer Mode must be on (Settings → App Info → tap the version 5 times). Meta AI allows one
    Developer Mode app at a time, so approving this app replaces any earlier one.
-5. In the app: ⚙︎ → Claude API key (Console → API keys). Optionally an ElevenLabs key for a natural Greek voice.
-   Then tap "Σύνδεση γυαλιών" and approve in Meta AI.
+5. In the app: ⚙︎ → Claude API key (Console → API keys). Optionally an ElevenLabs key for a more natural voice.
+   Then tap "Connect glasses" and approve in Meta AI.
+
+## Settings
+| Setting | Options |
+|---|---|
+| Language | English or Greek: what you speak and what Claude replies in. The app's screens stay in English. |
+| Model | Haiku 5.5, Sonnet 5.5 (default), Opus 5.5, Fable 5.2 |
+| Effort | Low, medium (default), high |
+| Web search | On or off |
+| Voice | Two ElevenLabs voices per language (English: George, Alice; Greek: Daniel, Sarah), or Apple's voice |
+| Stop listening after | A 0.8, 1.1 or 1.6 second pause |
+| Remembers for | 1, 5, 15 or 60 minutes |
+| Camera on words like "look" | On or off |
 
 ```
 xcodegen generate
@@ -38,14 +50,14 @@ xcrun devicectl device install app --device <iPhone UDID> .build/Build/Products/
 |---|---|
 | `Assistant.swift` | The flow: press → listen → Claude → speak, plus interrupting |
 | `Glasses.swift` | Meta Wearables SDK: registration, buttons, camera on demand |
-| `Listener.swift` | Greek speech to text (`el-GR`), ends on a pause |
-| `Claude.swift` | Messages API over HTTP (Sonnet 5.5, medium effort) with streaming, web search, refusal fallback |
+| `Listener.swift` | Speech to text (`en-US` or `el-GR`), ends on a pause |
+| `Claude.swift` | Messages API over HTTP with streaming, web search, refusal fallback; English and Greek prompts |
 | `Voice.swift` | Speaks each sentence as soon as it's written |
 | `Audio.swift` | One audio engine for mic and playback over Bluetooth |
-| `Settings.swift` | The two API keys, in the Keychain |
+| `Settings.swift` | API keys (Keychain), language, model, voice and other options |
 
 ## Notes
-- Model: Claude Sonnet 5.5 at medium effort. Voice: ElevenLabs "Daniel" (set in `Voice.swift`).
+- Defaults: English, Claude Sonnet 5.5 at medium effort, ElevenLabs "George" (voices are listed in `Settings.swift`).
 - API keys stay on the phone (Keychain, this device only) and are sent only to Anthropic and ElevenLabs.
 - Photos are sent only for the question they were taken for and are not kept.
 - Later: tools (mail, invoices, etc.) through a small MCP server on the Mac.

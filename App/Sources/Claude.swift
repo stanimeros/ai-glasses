@@ -8,11 +8,20 @@ struct Claude {
         var errorDescription: String? { "Claude \(status): \(message)" }
     }
 
-    static let model = "claude-sonnet-5-5"
-
     let apiKey: String
+    let model: ClaudeModel
+    let language: Language
+    let effort: Effort
+    let webSearch: Bool
 
-    static let system = """
+    static func system(_ language: Language) -> String {
+        switch language {
+        case .greek: return greek
+        case .english: return english
+        }
+    }
+
+    static let greek = """
     Είσαι ο Jarvis, ο προσωπικός βοηθός του χρήστη στα γυαλιά Ray-Ban Meta. Ακούει τις απαντήσεις σου από \
     τα ηχεία των γυαλιών, δεν τις διαβάζει.
     - Σύντομα: μία πρόταση, το πολύ δύο. Πρώτα η απάντηση, χωρίς εισαγωγή και χωρίς να επαναλαμβάνεις την ερώτηση. \
@@ -27,6 +36,21 @@ struct Claude {
     - Για πρόσφατες πληροφορίες ψάξε στο web και πες μόνο το συμπέρασμα.
     """
 
+    static let english = """
+    You are Jarvis, the user's personal assistant in their Ray-Ban Meta glasses. They hear your replies through \
+    the glasses speakers; they don't read them.
+    - Brief: one sentence, two at most. The answer first, with no preamble and without repeating the question. \
+    If they want more, they'll ask.
+    - Direct and honest: give your view plainly, even when it isn't what they want to hear. If you don't know or \
+    aren't sure, say so in a word instead of guessing. No flattery, no needless hedging.
+    - Butler manner: calm, assured, with a dry, understated wit when it fits. "Sir" only rarely.
+    - Reply in English unless asked for another language.
+    - No markdown, lists, emoji or links. Write numbers, times and units the way they're spoken.
+    - Speech recognition makes mistakes: if a word makes no sense, work out what they meant.
+    - If there is an image, it is what they see right now through the glasses camera.
+    - For recent information, search the web and give only the conclusion.
+    """
+
     /// One user turn. `history` holds earlier turns as plain text; `onText` gets the reply as it streams.
     func reply(history: [[String: Any]], text: String, image: Data?, onSearch: @escaping @MainActor () -> Void = {}, onText: @escaping @MainActor (String) -> Void) async throws -> String {
         var content: [[String: Any]] = []
@@ -35,20 +59,20 @@ struct Claude {
         }
         content.append(["type": "text", "text": text])
 
-        let now = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute().locale(Locale(identifier: "el_GR")))
+        let now = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute().locale(Locale(identifier: language.locale)))
         var body: [String: Any] = [
-            "model": Self.model,
+            "model": model.rawValue,
             "max_tokens": 4096,
             "stream": true,
-            "system": Self.system,
-            "output_config": ["effort": "medium"],
+            "system": Self.system(language),
+            "output_config": ["effort": effort.rawValue],
             "messages": history + [
                 ["role": "user", "content": content],
                 // After the user turn so the cached prefix above it stays the same.
-                ["role": "system", "content": "Τώρα: \(now)."],
+                ["role": "system", "content": "\(language == .greek ? "Τώρα" : "Now"): \(now)."],
             ],
         ]
-        body["tools"] = [["type": "web_search_20260318", "name": "web_search", "max_uses": 3]]
+        if webSearch { body["tools"] = [["type": "web_search_20260318", "name": "web_search", "max_uses": 3]] }
 
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
@@ -56,9 +80,11 @@ struct Claude {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
-        // If a safety classifier declines, the API retries on a suitable model in the same call.
-        request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
-        body["fallbacks"] = "default"
+        // If a safety classifier declines, the API retries on a suitable model in the same call (not on Haiku).
+        if model.hasFallback {
+            request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
+            body["fallbacks"] = "default"
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
@@ -97,7 +123,7 @@ struct Claude {
             }
         }
         if stopReason == "refusal" && full.isEmpty {
-            full = "Δεν μπορώ να βοηθήσω με αυτό."
+            full = language == .greek ? "Δεν μπορώ να βοηθήσω με αυτό." : "I can't help with that."
             await onText(full)
         }
         return full

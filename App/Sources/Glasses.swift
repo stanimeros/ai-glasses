@@ -130,7 +130,7 @@ final class Glasses: ObservableObject {
             session = nil
             sessionTokens.clear()
             guard let selector, attempts < 4 else {
-                status = .failed("Τα γυαλιά αποσυνδέονται. Κλείσ' τα και άνοιξέ τα από τον διακόπτη.")
+                status = .failed("The glasses keep disconnecting. Switch them off and on again.")
                 return
             }
             status = .connecting

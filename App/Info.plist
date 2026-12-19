@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>el</string>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>AI Glasses</string>
 	<key>CFBundleExecutable</key>
@@ -61,17 +61,17 @@
 		<string>$(AG_WIFI_BONJOUR_SERVICE)</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Για βίντεο από τα γυαλιά μέσω Wi-Fi.</string>
+	<string>For video from the glasses over Wi-Fi.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Για σύνδεση με τα γυαλιά Ray-Ban Meta.</string>
+	<string>To connect to your Ray-Ban Meta glasses.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>Για ήχο από τα γυαλιά Ray-Ban Meta.</string>
+	<string>For audio from your Ray-Ban Meta glasses.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Για να βλέπει ο βοηθός αυτό που βλέπεις.</string>
+	<string>So the assistant can see what you see.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Για να μιλάς στον βοηθό.</string>
+	<string>So you can talk to the assistant.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Για να καταλαβαίνει τι λες.</string>
+	<string>So the assistant understands what you say.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

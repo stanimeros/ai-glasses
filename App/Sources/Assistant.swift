@@ -22,9 +22,15 @@ final class Assistant: ObservableObject {
     /// Earlier turns as plain text; forgotten after a few quiet minutes.
     private var history: [[String: Any]] = []
     private var lastTurn = Date.distantPast
+    private var lastLanguage: Language?
 
     /// Words that mean "look at this", so the camera is used even after a plain tap.
-    private static let lookWords = ["κοίτα", "βλέπω", "βλέπεις", "αυτό εδώ", "τι είναι αυτό", "διάβασε", "μετάφρασε", "αυτή η", "αυτός ο"]
+    private static func lookWords(_ language: Language) -> [String] {
+        switch language {
+        case .greek: return ["κοίτα", "βλέπω", "βλέπεις", "αυτό εδώ", "τι είναι αυτό", "διάβασε", "μετάφρασε", "αυτή η", "αυτός ο"]
+        case .english: return ["look", "see", "this one", "what is this", "what's this", "read this", "translate", "in front of me"]
+        }
+    }
 
     init() {
         glasses.onTalk = { [weak self] in self?.press(look: false) }
@@ -32,7 +38,7 @@ final class Assistant: ObservableObject {
         listener.onPartial = { [weak self] in self?.heard = $0 }
         Task {
             if !(await Listener.authorize()) { problem = Listener.Failure.notAuthorized.errorDescription }
-            do { try Audio.shared.activate() } catch { problem = "Ήχος: \(error.localizedDescription)" }
+            do { try Audio.shared.activate() } catch { problem = "Audio" + ": \(error.localizedDescription)" }
             if glasses.isRegistered { glasses.connect() }
         }
     }
@@ -60,6 +66,9 @@ final class Assistant: ObservableObject {
         answer = ""
         photo = nil
         steps = []
+        let language = settings.language
+        listener.language = language
+        listener.pause = settings.pause
         // Capture button: take the photo now, at the moment of the press, while the user is still talking.
         let snapshot: Task<Data?, Never>? = look && glasses.status == .connected ? Task { await glasses.photo() } : nil
         phase = .listening
@@ -74,35 +83,40 @@ final class Assistant: ObservableObject {
         Audio.shared.tone(rising: false)
         let t0 = Date()
         Log.turn("Heard: «\(text)»")
-        if !text.isEmpty { steps.append("Άκουσα") }
+        if !text.isEmpty { steps.append("Heard") }
         guard !Task.isCancelled else { return }
         guard !text.isEmpty else { phase = .idle; return }
 
         phase = .thinking
         let lower = text.lowercased()
-        let wantsImage = look || Self.lookWords.contains { lower.contains($0) }
+        let wantsImage = look || (settings.lookWords && Self.lookWords(language).contains { lower.contains($0) })
         var image = await snapshot?.value
         if image == nil && wantsImage && glasses.status == .connected { image = await glasses.photo() }
-        if let image { photo = UIImage(data: image); steps.append("Φωτογραφία \(image.count / 1024) KB") }
+        if let image { photo = UIImage(data: image); steps.append("Photo" + " \(image.count / 1024) KB") }
         if wantsImage { Log.turn("Photo: \(image.map { "\($0.count / 1024) KB" } ?? "none") after \(Log.ms(t0))") }
 
-        if Date().timeIntervalSince(lastTurn) > 5 * 60 { history.removeAll() }
-        let claude = Claude(apiKey: settings.anthropicKey)
+        // A language switch also starts a fresh conversation.
+        if Date().timeIntervalSince(lastTurn) > Double(settings.memoryMinutes) * 60 || language != lastLanguage { history.removeAll() }
+        lastLanguage = language
+        let claude = Claude(apiKey: settings.anthropicKey, model: settings.model, language: language,
+                            effort: settings.effort, webSearch: settings.webSearch)
         voice.elevenLabsKey = settings.elevenLabsKey
+        voice.voiceID = settings.voice
+        voice.language = language
         voice.begin()
         voice.firstAudio = { Log.turn("First audio after \(Log.ms(t0))") }
         var firstText = true
-        steps.append("Στάλθηκε στο Claude")
+        steps.append("Sent to Claude")
 
         do {
             let reply = try await claude.reply(history: history, text: text, image: image, onSearch: { [weak self] in
-                self?.steps.append("Ψάχνει στο web")
+                self?.steps.append("Searching the web")
             }) { [weak self] chunk in
                 guard let self, !Task.isCancelled else { return }
                 if firstText {
                     firstText = false
-                    Log.turn("First text after \(Log.ms(t0)) (\(Claude.model))")
-                    self.steps.append("Απαντά (\(Log.ms(t0)))")
+                    Log.turn("First text after \(Log.ms(t0)) (\(claude.model.rawValue))")
+                    self.steps.append("Answering" + " (\(Log.ms(t0)))")
                 }
                 self.answer += chunk
                 self.voice.add(chunk)
@@ -124,7 +138,9 @@ final class Assistant: ObservableObject {
             problem = error.localizedDescription
             voice.cancel()
             voice.begin()
-            voice.add(settings.anthropicKey.isEmpty ? "Δεν έχεις βάλει κλειδί για το Claude." : "Κάτι πήγε στραβά, δοκίμασε ξανά.")
+            voice.add(settings.anthropicKey.isEmpty
+                      ? L.t("Δεν έχεις βάλει κλειδί για το Claude.", "You haven't added a Claude API key.")
+                      : L.t("Κάτι πήγε στραβά, δοκίμασε ξανά.", "Something went wrong, try again."))
             await voice.end()
         }
         if !Task.isCancelled { phase = .idle }
