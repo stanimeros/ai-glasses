@@ -1,0 +1,46 @@
+name: AIGlasses
+options:
+  deploymentTarget:
+    iOS: "17.2"
+  xcodeVersion: "26.4"
+
+# Team ID and bundle ID live in Config/Local.xcconfig (ignored by git).
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
+packages:
+  meta-wearables-dat-ios:
+    url: https://github.com/meta/meta-wearables-dat-ios
+    exactVersion: "1.1.0"
+
+targets:
+  AIGlasses:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    dependencies:
+      - package: meta-wearables-dat-ios
+        product: MWDATCore
+      - package: meta-wearables-dat-ios
+        product: MWDATCamera
+      - package: meta-wearables-dat-ios
+        product: MWDATInputs
+    settings:
+      base:
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+schemes:
+  AIGlasses:
+    build:
+      targets:
+        AIGlasses: all
+    run:
+      config: Debug

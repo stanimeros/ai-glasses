@@ -1,0 +1,9 @@
+// Copy to Local.xcconfig (ignored by git) and fill in.
+
+// Your Apple Team ID (Xcode > Settings > Accounts).
+DEVELOPMENT_TEAM = ABCDE12345
+PRODUCT_BUNDLE_IDENTIFIER = com.yourname.aiglasses
+
+// Paid Apple Developer team: glasses video over Wi-Fi.
+// AG_WIFI_STREAMING = YES
+// CODE_SIGN_ENTITLEMENTS = App/AIGlasses.entitlements

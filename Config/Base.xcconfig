@@ -1,0 +1,16 @@
+// Defaults. Your own values go in Local.xcconfig (ignored by git), see Local.xcconfig.example.
+
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER = com.example.aiglasses
+CODE_SIGN_STYLE = Automatic
+
+// YES = glasses video over Wi-Fi (better quality). Needs a paid Apple Developer team.
+AG_WIFI_STREAMING = NO
+CODE_SIGN_ENTITLEMENTS =
+
+#include? "Local.xcconfig"
+
+// "_bonjour._tcp" in Info.plist turns on Meta's Wi-Fi video; "_http._tcp" is a harmless placeholder.
+AG_BONJOUR_YES = _bonjour._tcp
+AG_BONJOUR_NO = _http._tcp
+AG_WIFI_BONJOUR_SERVICE = $(AG_BONJOUR_$(AG_WIFI_STREAMING))
