@@ -49,7 +49,7 @@ struct ContentView: View {
         }
         .padding(24)
         .sheet(isPresented: $showSettings) { SettingsView(settings: assistant.settings) }
-        .onAppear { if assistant.settings.anthropicKey.isEmpty { showSettings = true } }
+        .onAppear { if assistant.settings.anthropicKey.isEmpty && !assistant.settings.usePC { showSettings = true } }
     }
 
     private var caption: String {
@@ -140,6 +140,20 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Claude Code on PC", isOn: $settings.usePC)
+                    if settings.usePC {
+                        TextField("Address (192.168.1.20 or my-mac.local)", text: $settings.pcAddress)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        SecureField("Token", text: $settings.pcToken)
+                    }
+                } header: { Text("Send to") } footer: {
+                    Text(settings.usePC
+                         ? "Run claude-meta on the computer (same Wi-Fi); it prints the address and token. The session there answers, with its own tools and memory."
+                         : "Off: the phone asks the Claude API directly.")
+                }
+
+                if !settings.usePC {
+                Section {
                     SecureField("API key (sk-ant-…)", text: $settings.anthropicKey)
                     Picker("Model", selection: $settings.model) {
                         ForEach(ClaudeModel.allCases) { Text($0.name).tag($0) }
@@ -150,6 +164,7 @@ struct SettingsView: View {
                     Toggle("Web search", isOn: $settings.webSearch)
                 } header: { Text("Claude") } footer: {
                     Text(settings.model.note)
+                }
                 }
 
                 Section {

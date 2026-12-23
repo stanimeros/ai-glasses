@@ -61,7 +61,12 @@
 		<string>$(AG_WIFI_BONJOUR_SERVICE)</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>For video from the glasses over Wi-Fi.</string>
+	<string>For video from the glasses over Wi-Fi, and to reach Claude Code on your computer.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>To connect to your Ray-Ban Meta glasses.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

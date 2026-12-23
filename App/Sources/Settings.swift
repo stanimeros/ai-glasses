@@ -59,7 +59,7 @@ struct VoiceOption: Identifiable, Hashable {
 
     static let apple = VoiceOption(id: "apple", name: "Apple")
 
-    /// Two ElevenLabs voices per language (all multilingual, through the Flash model).
+    /// Two ElevenLabs voices per language (all multilingual, through Eleven v4 Turbo).
     static func elevenLabs(for language: Language) -> [VoiceOption] {
         switch language {
         case .greek:
@@ -77,6 +77,10 @@ struct VoiceOption: Identifiable, Hashable {
 final class Settings: ObservableObject {
     @Published var anthropicKey: String { didSet { Keychain.set(anthropicKey, for: "anthropic") } }
     @Published var elevenLabsKey: String { didSet { Keychain.set(elevenLabsKey, for: "elevenlabs") } }
+    /// Send to a Claude Code session on a computer on the same Wi-Fi (`pc/claude-meta`) instead of the API.
+    @Published var usePC: Bool { didSet { save(usePC, "usePC") } }
+    @Published var pcAddress: String { didSet { save(pcAddress, "pcAddress") } }
+    @Published var pcToken: String { didSet { Keychain.set(pcToken, for: "pc") } }
 
     @Published var language: Language { didSet { save(language.rawValue, "language") } }
     @Published var model: ClaudeModel { didSet { save(model.rawValue, "model") } }
@@ -96,6 +100,9 @@ final class Settings: ObservableObject {
         let d = UserDefaults.standard
         anthropicKey = Keychain.get("anthropic") ?? ""
         elevenLabsKey = Keychain.get("elevenlabs") ?? ""
+        usePC = d.object(forKey: "usePC") as? Bool ?? false
+        pcAddress = d.string(forKey: "pcAddress") ?? ""
+        pcToken = Keychain.get("pc") ?? ""
         language = d.string(forKey: "language").flatMap(Language.init) ?? .english
         model = d.string(forKey: "model").flatMap(ClaudeModel.init) ?? .sonnet
         effort = d.string(forKey: "effort").flatMap(Effort.init) ?? .medium

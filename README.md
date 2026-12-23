@@ -7,7 +7,7 @@ iPhone talks directly to the APIs, so there is no server and the Mac doesn't nee
 ```
 Glasses button ─▶ iPhone: speech recognition (Apple)        ─▶ Claude API (streaming)
                                                                │
-Glasses speakers ◀─ ElevenLabs Flash (or Apple voice), sentence by sentence
+Glasses speakers ◀─ ElevenLabs v4 Turbo (or Apple voice), sentence by sentence
 ```
 
 ## Using it
@@ -45,6 +45,20 @@ xcodebuild -project AIGlasses.xcodeproj -scheme AIGlasses -destination "id=<iPho
 xcrun devicectl device install app --device <iPhone UDID> .build/Build/Products/Debug-iphoneos/AIGlasses.app
 ```
 
+## Claude Code on your computer (local network)
+Instead of the API, the glasses can talk to a Claude Code session in a terminal on your Mac: what you say goes into
+that session, and its replies come back through the glasses. It works only on the same Wi-Fi.
+
+1. `brew install oven-sh/bun/bun`, then put the launcher on your PATH:
+   `ln -s "$PWD/pc/claude-meta" /opt/homebrew/bin/claude-meta`
+2. In any project folder run `claude-meta` (instead of `claude`; flags like `--continue` pass through). It prints the
+   address and token. The first time, accept the "development channels" warning.
+3. In the app: ⚙︎ → "Claude Code on PC" on, then fill in the address and token.
+
+Claude can't ask for permission through the glasses: if it needs one, the question waits in the terminal. Start it
+in a mode that suits what you'll ask (e.g. `claude-meta --permission-mode acceptEdits`). Photos land in
+`~/.claude/channels/meta/inbox` and are removed after a day.
+
 ## Code (`App/Sources`)
 | File | What it does |
 |---|---|
@@ -54,6 +68,7 @@ xcrun devicectl device install app --device <iPhone UDID> .build/Build/Products/
 | `Claude.swift` | Messages API over HTTP with streaming, web search, refusal fallback; English and Greek prompts |
 | `Voice.swift` | Speaks each sentence as soon as it's written |
 | `Audio.swift` | One audio engine for mic and playback over Bluetooth |
+| `PC.swift` | Sends a turn to Claude Code on your computer (`pc/meta.ts`, started by `pc/claude-meta`) |
 | `Settings.swift` | API keys (Keychain), language, model, voice and other options |
 
 ## Notes

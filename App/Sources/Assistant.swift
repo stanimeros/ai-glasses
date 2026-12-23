@@ -106,25 +106,34 @@ final class Assistant: ObservableObject {
         voice.begin()
         voice.firstAudio = { Log.turn("First audio after \(Log.ms(t0))") }
         var firstText = true
-        steps.append("Sent to Claude")
+        let usePC = settings.usePC
+        steps.append(usePC ? "Sent to PC" : "Sent to Claude")
+        let onText: @MainActor (String) -> Void = { [weak self] chunk in
+            guard let self, !Task.isCancelled else { return }
+            if firstText {
+                firstText = false
+                Log.turn("First text after \(Log.ms(t0)) (\(usePC ? "PC" : claude.model.rawValue))")
+                self.steps.append("Answering" + " (\(Log.ms(t0)))")
+            }
+            self.answer += chunk
+            self.voice.add(chunk)
+            if self.phase == .thinking { self.phase = .speaking }
+        }
 
         do {
-            let reply = try await claude.reply(history: history, text: text, image: image, onSearch: { [weak self] in
-                self?.steps.append("Searching the web")
-            }) { [weak self] chunk in
-                guard let self, !Task.isCancelled else { return }
-                if firstText {
-                    firstText = false
-                    Log.turn("First text after \(Log.ms(t0)) (\(claude.model.rawValue))")
-                    self.steps.append("Answering" + " (\(Log.ms(t0)))")
-                }
-                self.answer += chunk
-                self.voice.add(chunk)
-                if self.phase == .thinking { self.phase = .speaking }
+            let reply: String
+            if usePC {
+                // The session on the computer keeps its own context, so no history here.
+                reply = try await PC(address: settings.pcAddress, token: settings.pcToken, language: language)
+                    .reply(text: text, image: image, onText: onText)
+            } else {
+                reply = try await claude.reply(history: history, text: text, image: image, onSearch: { [weak self] in
+                    self?.steps.append("Searching the web")
+                }, onText: onText)
             }
             guard !Task.isCancelled else { return }
             // Keep the photo out of history: it's large and only mattered for this question.
-            history += [["role": "user", "content": text], ["role": "assistant", "content": reply]]
+            if !usePC { history += [["role": "user", "content": text], ["role": "assistant", "content": reply]] }
             lastTurn = Date()
             Log.turn("Reply done after \(Log.ms(t0)): \(reply)")
             phase = .speaking
@@ -138,7 +147,9 @@ final class Assistant: ObservableObject {
             problem = error.localizedDescription
             voice.cancel()
             voice.begin()
-            voice.add(settings.anthropicKey.isEmpty
+            voice.add(usePC
+                      ? L.t("Δεν βρίσκω το Claude Code στον υπολογιστή.", "I can't reach Claude Code on the computer.")
+                      : settings.anthropicKey.isEmpty
                       ? L.t("Δεν έχεις βάλει κλειδί για το Claude.", "You haven't added a Claude API key.")
                       : L.t("Κάτι πήγε στραβά, δοκίμασε ξανά.", "Something went wrong, try again."))
             await voice.end()

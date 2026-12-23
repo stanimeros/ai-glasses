@@ -1,7 +1,7 @@
 import AVFoundation
 
 /// Speaks the reply sentence by sentence while Claude is still writing it.
-/// ElevenLabs Flash (multilingual, low latency) when there's a key and an ElevenLabs voice is chosen,
+/// ElevenLabs v4 Turbo (multilingual, low latency) when there's a key and an ElevenLabs voice is chosen,
 /// otherwise Apple's voice for the language.
 @MainActor
 final class Voice: NSObject, AVSpeechSynthesizerDelegate {
@@ -88,13 +88,24 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
 
     /// Streams PCM into the player as it arrives, so the first words play within a few hundred ms.
     /// Returns without waiting for playback, so the next sentence is fetched while this one plays.
+    /// Eleven v4 Turbo: native-sounding accent in Greek, ~100 ms. Flash v2.5 if v4 Turbo is refused.
+    private static var models = ["eleven_v4_turbo", "eleven_flash_v2_5"]
+
     private func streamElevenLabs(_ text: String) async -> Bool {
+        if await streamElevenLabs(text, model: Self.models[0]) { return true }
+        guard Self.models.count > 1, !Task.isCancelled else { return false }
+        print("[AG] ElevenLabs \(Self.models[0]) failed, using \(Self.models[1])")
+        Self.models.removeFirst()
+        return await streamElevenLabs(text, model: Self.models[0])
+    }
+
+    private func streamElevenLabs(_ text: String, model: String) async -> Bool {
         var request = URLRequest(url: URL(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voiceID)/stream?output_format=pcm_16000")!)
         request.httpMethod = "POST"
         request.setValue(elevenLabsKey, forHTTPHeaderField: "xi-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "text": text, "model_id": "eleven_flash_v2_5", "language_code": language.rawValue,
+            "text": text, "model_id": model, "language_code": language.rawValue,
         ])
         do {
             let (bytes, response) = try await URLSession.shared.bytes(for: request)

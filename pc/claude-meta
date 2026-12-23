@@ -1,0 +1,26 @@
+#!/bin/bash
+# Starts Claude Code in the current folder with the glasses connected (local network only).
+#   claude-meta               like `claude`, plus the glasses
+#   claude-meta --continue    any claude flags pass through
+set -euo pipefail
+
+here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+dir="$HOME/.claude/channels/meta"
+port="${META_PORT:-8787}"
+mkdir -p "$dir/inbox"
+
+command -v bun >/dev/null || { echo "Needs bun: brew install oven-sh/bun/bun" >&2; exit 1; }
+[ -f "$dir/token" ] || { openssl rand -hex 16 > "$dir/token"; chmod 600 "$dir/token"; }
+
+cat > "$dir/mcp.json" <<EOF
+{ "mcpServers": { "meta": { "command": "bun", "args": ["$here/meta.ts"], "env": { "META_PORT": "$port" } } } }
+EOF
+
+ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || echo "?")"
+echo "Glasses → in the app's Settings, \"Claude Code on PC\":"
+echo "  Address  $ip    (or $(scutil --get LocalHostName 2>/dev/null || hostname -s).local)"
+echo "  Token    $(cat "$dir/token")"
+echo
+
+# --add-dir: Claude can read the glasses photos without asking.
+exec claude --add-dir "$dir/inbox" --mcp-config "$dir/mcp.json" --dangerously-load-development-channels server:meta "$@"
