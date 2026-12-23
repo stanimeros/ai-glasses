@@ -55,9 +55,19 @@ final class Listener {
 
         let audio = Audio.shared
         try audio.start()
-        let input = audio.engine.inputNode
+        var input = audio.engine.inputNode
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+        // The capture button starts the glasses camera, which can change the Bluetooth mic's sample rate.
+        // A tap in the old format raises an Objective-C exception that kills the app, so restart the engine first.
+        let hardwareRate = AVAudioSession.sharedInstance().sampleRate
+        if input.outputFormat(forBus: 0).sampleRate != hardwareRate {
+            Log.turn("Mic format changed (\(input.outputFormat(forBus: 0).sampleRate) → \(hardwareRate) Hz), restarting audio")
+            try audio.restart()
+            input = audio.engine.inputNode
+        }
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.sampleRate == input.inputFormat(forBus: 0).sampleRate else { throw Failure.unavailable }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
         }
 

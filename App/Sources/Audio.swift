@@ -44,6 +44,13 @@ final class Audio {
         try start()
     }
 
+    /// Picks up a new input format (e.g. after a Bluetooth route change).
+    func restart() throws {
+        engine.stop()
+        engine.reset()
+        try start()
+    }
+
     func start() throws {
         guard !engine.isRunning else { return }
         _ = engine.inputNode // the input has to exist before the engine starts
