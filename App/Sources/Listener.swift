@@ -17,7 +17,9 @@ final class Listener {
 
     var onPartial: ((String) -> Void)?
     /// Silence after speech that ends the request.
-    var pause: TimeInterval = 1.1
+    var pause: TimeInterval = 0.8
+    /// Time to start talking before it gives up.
+    var patience: TimeInterval = 7
 
     var language: Language = .english
     private var recognizer: SFSpeechRecognizer?
@@ -36,6 +38,8 @@ final class Listener {
     }
 
     var isListening: Bool { continuation != nil }
+    /// Something was said since listening started.
+    var hasHeard: Bool { isListening && !text.isEmpty }
 
     /// Listen until the user stops talking. Returns "" if nothing was said.
     func listen() async throws -> String {
@@ -59,8 +63,11 @@ final class Listener {
         input.removeTap(onBus: 0)
         // The capture button starts the glasses camera, which can change the Bluetooth mic's sample rate.
         // A tap in the old format raises an Objective-C exception that kills the app, so restart the engine first.
-        let hardwareRate = AVAudioSession.sharedInstance().sampleRate
+        // Echo cancellation resamples by itself, so then only the node's own two sides have to agree.
+        let hardwareRate = audio.engine.inputNode.isVoiceProcessingEnabled
+            ? input.inputFormat(forBus: 0).sampleRate : AVAudioSession.sharedInstance().sampleRate
         if input.outputFormat(forBus: 0).sampleRate != hardwareRate {
+            guard !audio.isPlaying else { throw Failure.unavailable } // restarting would cut the reply
             Log.turn("Mic format changed (\(input.outputFormat(forBus: 0).sampleRate) → \(hardwareRate) Hz), restarting audio")
             try audio.restart()
             input = audio.engine.inputNode
@@ -75,7 +82,8 @@ final class Listener {
             let heard = result?.bestTranscription.formattedString
             let final = result?.isFinal ?? false
             Task { @MainActor in
-                guard let self else { return }
+                // A cancelled task still reports back; it must not end the next one.
+                guard let self, self.request === request else { return }
                 if let heard, !heard.isEmpty {
                     self.text = heard
                     self.onPartial?(heard)
@@ -87,7 +95,7 @@ final class Listener {
 
         return await withCheckedContinuation { c in
             continuation = c
-            restartTimer(7) // time to start talking
+            restartTimer(patience)
         }
     }
 

@@ -1,7 +1,7 @@
 import AVFoundation
 
 /// One audio engine for everything: the mic tap for speech recognition and the player for replies,
-/// both routed to the glasses over Bluetooth (HFP) when they're connected.
+/// both routed to the glasses over Bluetooth (HFP) when they're connected, or both on the iPhone.
 @MainActor
 final class Audio {
     static let shared = Audio()
@@ -11,6 +11,18 @@ final class Audio {
     /// ElevenLabs sends 16 kHz mono 16-bit PCM; the mixer converts to whatever the route wants.
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
     private(set) var lastRouteChange = Date()
+    /// iPhone speaker and mic. iOS can't split them: Bluetooth HFP carries the glasses' mic and speakers together.
+    private(set) var usePhone = false
+    /// Removes the app's own voice from the mic, so it can listen while it talks.
+    private(set) var cancelEcho = false
+    var isPlaying: Bool { pending > 0 }
+    /// Paused mid-reply; more audio can still be queued.
+    var held = false {
+        didSet {
+            guard held != oldValue, engine.isRunning else { return }
+            if held { player.pause() } else { player.play() }
+        }
+    }
     private var pending = 0
     private var drained: [CheckedContinuation<Void, Never>] = []
 
@@ -38,10 +50,30 @@ final class Audio {
 
     func activate() throws {
         let s = AVAudioSession.sharedInstance()
-        try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
+        try s.setCategory(.playAndRecord, mode: .voiceChat,
+                          options: usePhone ? [.defaultToSpeaker] : [.allowBluetoothHFP, .defaultToSpeaker])
         try s.setActive(true)
         preferGlassesMic()
+        if engine.inputNode.isVoiceProcessingEnabled != cancelEcho {
+            engine.stop() // it can only change while stopped
+            try engine.inputNode.setVoiceProcessingEnabled(cancelEcho)
+            if cancelEcho {
+                // Apple's voice plays outside the engine and would be turned down as "other audio".
+                engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+            }
+            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil) // the output format changed too
+        }
         try start()
+    }
+
+    /// Change where sound goes and echo cancellation. Nothing may be listening or playing.
+    func activate(usePhone: Bool, cancelEcho: Bool) throws {
+        self.usePhone = usePhone
+        self.cancelEcho = cancelEcho
+        engine.stop()
+        engine.reset()
+        if usePhone { try? AVAudioSession.sharedInstance().setPreferredInput(nil) }
+        try activate()
     }
 
     /// Picks up a new input format (e.g. after a Bluetooth route change).
@@ -61,7 +93,7 @@ final class Audio {
 
     func preferGlassesMic() {
         let s = AVAudioSession.sharedInstance()
-        guard !hasGlassesMic, let glasses = s.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else { return }
+        guard !usePhone, !hasGlassesMic, let glasses = s.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else { return }
         try? s.setPreferredInput(glasses)
     }
 
@@ -99,7 +131,7 @@ final class Audio {
 
     private func schedule(_ buffer: AVAudioPCMBuffer) {
         try? start()
-        if !player.isPlaying { player.play() }
+        if !held && !player.isPlaying { player.play() }
         pending += 1
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in
             Task { @MainActor in Audio.shared.bufferDone() }
@@ -119,6 +151,7 @@ final class Audio {
 
     /// Cut the reply off (the user pressed again).
     func stopPlayback() {
+        held = false
         player.stop()
         pending = 0
         drained.forEach { $0.resume() }

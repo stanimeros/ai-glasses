@@ -53,6 +53,12 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         await worker?.value
     }
 
+    /// Pause or resume mid-sentence.
+    func hold(_ on: Bool) {
+        Audio.shared.held = on
+        if on { apple.pauseSpeaking(at: .immediate) } else { apple.continueSpeaking() }
+    }
+
     /// Stop talking now.
     func cancel() {
         worker?.cancel()

@@ -15,7 +15,6 @@ enum ClaudeModel: String, CaseIterable, Identifiable {
     case haiku = "claude-haiku-5-5"
     case sonnet = "claude-sonnet-5-5"
     case opus = "claude-opus-5-5"
-    case fable = "claude-fable-5-2"
     var id: String { rawValue }
 
     var name: String {
@@ -23,7 +22,6 @@ enum ClaudeModel: String, CaseIterable, Identifiable {
         case .haiku: return "Haiku 5.5"
         case .sonnet: return "Sonnet 5.5"
         case .opus: return "Opus 5.5"
-        case .fable: return "Fable 5.2"
         }
     }
 
@@ -32,7 +30,6 @@ enum ClaudeModel: String, CaseIterable, Identifiable {
         case .haiku: return "Fastest and cheapest"
         case .sonnet: return "Balance of speed and quality"
         case .opus: return "Smarter, a bit slower"
-        case .fable: return "Most capable, pricey and slow"
         }
     }
 
@@ -95,6 +92,16 @@ final class Settings: ObservableObject {
     @Published var pause: Double { didSet { save(pause, "pause") } }
     /// Words like "look" bring in the camera after a plain tap.
     @Published var lookWords: Bool { didSet { save(lookWords, "lookWords") } }
+    /// Have a photo ready for every question; it's only sent if the question needs it.
+    @Published var cameraReady: Bool { didSet { save(cameraReady, "cameraReady") } }
+    /// Real photos for every question, not only from the capture button: wider, about 2 s slower.
+    @Published var widePhotos: Bool { didSet { save(widePhotos, "widePhotos") } }
+    /// Keep listening after every reply, without a press.
+    @Published var alwaysOn: Bool { didSet { save(alwaysOn, "alwaysOn") } }
+    /// Talking over a reply stops it (needs echo cancellation).
+    @Published var talkOver: Bool { didSet { save(talkOver, "talkOver") } }
+    /// Use the iPhone's speaker and mic instead of the glasses'.
+    @Published var phoneAudio: Bool { didSet { save(phoneAudio, "phoneAudio") } }
 
     init() {
         let d = UserDefaults.standard
@@ -105,13 +112,18 @@ final class Settings: ObservableObject {
         pcToken = Keychain.get("pc") ?? ""
         language = d.string(forKey: "language").flatMap(Language.init) ?? .english
         model = d.string(forKey: "model").flatMap(ClaudeModel.init) ?? .sonnet
-        effort = d.string(forKey: "effort").flatMap(Effort.init) ?? .medium
+        effort = d.string(forKey: "effort").flatMap(Effort.init) ?? .low
         webSearch = d.object(forKey: "webSearch") as? Bool ?? true
         voiceGreek = d.string(forKey: "voice.el") ?? VoiceOption.elevenLabs(for: .greek)[0].id
         voiceEnglish = d.string(forKey: "voice.en") ?? VoiceOption.elevenLabs(for: .english)[0].id
         memoryMinutes = d.object(forKey: "memoryMinutes") as? Int ?? 5
-        pause = d.object(forKey: "pause") as? Double ?? 1.1
+        pause = d.object(forKey: "pause") as? Double ?? 0.8
         lookWords = d.object(forKey: "lookWords") as? Bool ?? true
+        cameraReady = d.object(forKey: "cameraReady") as? Bool ?? true
+        widePhotos = d.object(forKey: "widePhotos") as? Bool ?? false
+        alwaysOn = d.object(forKey: "alwaysOn") as? Bool ?? false
+        talkOver = d.object(forKey: "talkOver") as? Bool ?? true
+        phoneAudio = d.object(forKey: "phoneAudio") as? Bool ?? false
     }
 
     /// The voice for the current language.

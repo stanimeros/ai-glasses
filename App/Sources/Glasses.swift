@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 import UIKit
 import MWDATCore
@@ -22,7 +23,11 @@ final class Glasses: ObservableObject {
     private var session: DeviceSession?
     private var inputs: Inputs?
     private var camera: Camera?
-    private var latestImage: UIImage?
+    /// The last camera while it shuts down; the glasses refuse a new one until it has.
+    private var closingCamera: Camera?
+    private var startingCamera = false
+    /// The last second or so of video, oldest first.
+    private var recentFrames: [UIImage] = []
     private var framesSinceStart = 0
     private var cameraIdle: Task<Void, Never>?
     private var tasks: [Task<Void, Never>] = []
@@ -80,6 +85,7 @@ final class Glasses: ObservableObject {
 
     /// Meta: the Bluetooth (HFP) audio route has to settle before the session starts.
     private func waitForAudio() async {
+        if Audio.shared.usePhone { return }
         for _ in 0..<16 {
             if Audio.shared.hasGlassesMic && Date().timeIntervalSince(Audio.shared.lastRouteChange) >= 2 { return }
             try? await Task.sleep(for: .milliseconds(500))
@@ -167,40 +173,100 @@ final class Glasses: ObservableObject {
 
     // MARK: Camera (on demand; it drains the battery)
 
-    /// Start the camera ahead of time so a frame is ready by the time the user stops talking.
-    func warmCamera() {
-        guard camera == nil, let session, session.state == .started else { keepCameraAwake(); return }
-        Task { await startCamera(session) }
-    }
-
-    /// The newest frame as JPEG, waiting up to `timeout` for the camera to start.
-    func photo(timeout: TimeInterval = 5) async -> Data? {
-        warmCamera()
+    /// What the user sees, as JPEG. Starts the camera, and again if it fails, for up to `timeout`.
+    /// Normally a video frame, which is quick but cuts 12% off the left and right. `wide` takes a real photo: about 2 s more.
+    func photo(wide: Bool = false, timeout: TimeInterval = 10) async -> Data? {
         let deadline = Date().addingTimeInterval(timeout)
         let settle = Self.wifiVideo ? 12 : 8 // skip the first frames while exposure settles
-        while Date() < deadline {
-            if framesSinceStart >= settle, let image = latestImage {
+        var starts = 0
+        while Date() < deadline, !Task.isCancelled {
+            if framesSinceStart >= settle, let frame = sharpestFrame() {
+                let image = wide ? await still() ?? frame : frame
+                guard !Task.isCancelled else { return nil }
                 stopCamera() // one photo per press; the camera drains the battery
                 return Self.jpeg(image)
             }
+            if camera == nil, !startingCamera {
+                guard let session, session.state == .started, starts < 5 else { break }
+                if starts > 0 {
+                    print("[AG] Camera: trying again (\(starts))")
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                starts += 1
+                await startCamera(session)
+            }
             try? await Task.sleep(for: .milliseconds(80))
         }
-        return latestImage.flatMap(Self.jpeg)
+        let image = sharpestFrame()
+        if !Task.isCancelled { stopCamera() }
+        return image.flatMap(Self.jpeg)
+    }
+
+    /// A real photo while the video runs, or nil if it doesn't come in time.
+    private func still() async -> UIImage? {
+        guard let camera else { return nil }
+        var data: Data?
+        let token = ListenerTokenBag()
+        defer { token.clear() }
+        camera.stream.photoDataPublisher.listen { (photo: PhotoData) in
+            Task { @MainActor in data = photo.data }
+        }.store(in: token)
+        guard camera.stream.capturePhoto(format: .jpeg) else { return nil }
+        let deadline = Date().addingTimeInterval(4)
+        while data == nil, Date() < deadline, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(30)) }
+        if data == nil { print("[AG] Camera: no wide photo, using the video") }
+        return data.flatMap(UIImage.init)
+    }
+
+    /// Start the camera while the user is still talking, so `photo()` has a fresh frame at once.
+    func warmCamera() {
+        guard camera == nil, !startingCamera, let session, session.state == .started else { return }
+        Task { await startCamera(session) }
+    }
+
+    /// Frames blur while the head or hand moves and clear up again within half a second, so don't just take the last one.
+    private func sharpestFrame() -> UIImage? {
+        // The first ones are from before the exposure settled.
+        let settled = framesSinceStart < 24 ? recentFrames.suffix(2) : recentFrames.suffix(6)
+        return settled.max { Self.sharpness($0) < Self.sharpness($1) }
+    }
+
+    /// How much neighbouring pixels differ. Only good for comparing frames of the same scene.
+    private static func sharpness(_ image: UIImage) -> Float {
+        let w = 360, h = 640
+        var gray = [UInt8](repeating: 0, count: w * h)
+        guard let cg = image.cgImage, let context = CGContext(
+            data: &gray, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 0 }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let p = vDSP.integerToFloatingPoint(gray, floatingPointType: Float.self)
+        let across = vDSP.subtract(p[1...], p[..<(p.count - 1)])
+        let down = vDSP.subtract(p[w...], p[..<(p.count - w)])
+        return vDSP.meanSquare(across) + vDSP.meanSquare(down)
     }
 
     private static func jpeg(_ image: UIImage) -> Data? {
-        // Claude doesn't need more than ~1100 px on the long side.
-        let maxSide: CGFloat = 1100
-        let size = image.size
-        let scale = min(1, maxSide / max(size.width, size.height))
-        guard scale < 1 else { return image.jpegData(compressionQuality: 0.7) }
-        let target = CGSize(width: size.width * scale, height: size.height * scale)
-        return UIGraphicsImageRenderer(size: target).image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
+        let maxSide: CGFloat = 1280 // the camera's own size over Wi-Fi; small text needs all of it
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let scale = min(1, maxSide / max(pixels.width, pixels.height))
+        // Real photos arrive on their side with a rotation flag, so those are always redrawn upright.
+        guard scale < 1 || image.imageOrientation != .up else { return image.jpegData(compressionQuality: 0.7) }
+        let target = CGSize(width: pixels.width * scale, height: pixels.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1 // the default is the screen's 3x, which made photos nine times too big
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
             .jpegData(compressionQuality: 0.7)
     }
 
     private func startCamera(_ session: DeviceSession) async {
-        guard camera == nil else { return }
+        guard camera == nil, !startingCamera else { return }
+        startingCamera = true
+        defer { startingCamera = false }
+        for _ in 0..<30 {
+            guard let closingCamera, closingCamera.state != .stopped else { break }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        closingCamera = nil
         do {
             if try await Wearables.shared.checkPermissionStatus(.camera) != .granted {
                 guard try await Wearables.shared.requestPermission(.camera) == .granted else { return }
@@ -211,11 +277,16 @@ final class Glasses: ObservableObject {
             guard camera == nil, let camera = try session.addCamera(config: config) else { return }
             self.camera = camera
             framesSinceStart = 0
+            recentFrames.removeAll()
             camera.stream.videoFramePublisher.listen { [weak self] (frame: VideoFrame) in
                 guard let image = frame.makeUIImage() else { return }
                 Task { @MainActor in
-                    self?.latestImage = image
-                    self?.framesSinceStart += 1
+                    guard let self else { return }
+                    self.framesSinceStart += 1
+                    // Six frames, about 0.13 s apart.
+                    guard self.framesSinceStart % (Self.wifiVideo ? 4 : 2) == 0 else { return }
+                    self.recentFrames.append(image)
+                    if self.recentFrames.count > 6 { self.recentFrames.removeFirst() }
                 }
             }.store(in: cameraTokens)
             camera.stream.errorPublisher.listen { [weak self] (error: StreamError) in
@@ -240,9 +311,12 @@ final class Glasses: ObservableObject {
     private func stopCamera() {
         cameraIdle?.cancel()
         cameraTokens.clear()
-        camera?.stop()
+        if let camera {
+            camera.stop()
+            closingCamera = camera
+        }
         camera = nil
-        latestImage = nil
+        recentFrames.removeAll()
         framesSinceStart = 0
     }
 }

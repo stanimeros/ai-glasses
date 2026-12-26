@@ -22,6 +22,8 @@ struct ContentView: View {
                 .scaleEffect(assistant.photo == nil ? 1 : 0.6)
                 .animation(.spring, value: assistant.photo == nil)
 
+            AlwaysOnButton(settings: assistant.settings)
+
             VStack(spacing: 10) {
                 Text(caption).font(.headline).foregroundStyle(.secondary)
                 if let photo = assistant.photo {
@@ -54,7 +56,7 @@ struct ContentView: View {
 
     private var caption: String {
         switch assistant.phase {
-        case .idle: return "Tap the glasses or here"
+        case .idle: return assistant.settings.alwaysOn ? "Paused. Tap to listen" : "Tap the glasses or here"
         case .listening: return "Listening…"
         case .thinking: return "Thinking…"
         case .speaking: return "Speaking"
@@ -83,6 +85,22 @@ private struct Orb: View {
         case .thinking: return .purple
         case .speaking: return .green
         }
+    }
+}
+
+/// Keeps listening after every reply.
+private struct AlwaysOnButton: View {
+    @ObservedObject var settings: Settings
+
+    var body: some View {
+        Button { settings.alwaysOn.toggle() } label: {
+            Label("Always on", systemImage: settings.alwaysOn ? "mic.fill" : "mic.slash")
+                .font(.subheadline)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(settings.alwaysOn ? Color.blue : Color.gray.opacity(0.25), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(settings.alwaysOn ? "On" : "Off")
     }
 }
 
@@ -139,19 +157,6 @@ struct SettingsView: View {
                     Text("Language you speak in and Claude replies in.")
                 }
 
-                Section {
-                    Toggle("Claude Code on PC", isOn: $settings.usePC)
-                    if settings.usePC {
-                        TextField("Address (192.168.1.20 or my-mac.local)", text: $settings.pcAddress)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                        SecureField("Token", text: $settings.pcToken)
-                    }
-                } header: { Text("Send to") } footer: {
-                    Text(settings.usePC
-                         ? "Run claude-meta on the computer (same Wi-Fi); it prints the address and token. The session there answers, with its own tools and memory."
-                         : "Off: the phone asks the Claude API directly.")
-                }
-
                 if !settings.usePC {
                 Section {
                     SecureField("API key (sk-ant-…)", text: $settings.anthropicKey)
@@ -168,6 +173,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Speak and listen on", selection: $settings.phoneAudio) {
+                        Text("Glasses").tag(false)
+                        Text("iPhone").tag(true)
+                    }
+                } header: { Text("Sound") } footer: {
+                    Text("iPhone uses its speaker and its mic; iOS can't combine it with the glasses' mic. The glasses' buttons and camera still work.")
+                }
+
+                Section {
                     SecureField("ElevenLabs API key", text: $settings.elevenLabsKey)
                     Picker("Voice", selection: $settings.voice) {
                         ForEach(VoiceOption.elevenLabs(for: settings.language)) { Text($0.name).tag($0.id) }
@@ -179,6 +193,7 @@ struct SettingsView: View {
 
                 Section("Conversation") {
                     Picker("Stop listening after", selection: $settings.pause) {
+                        Text("0.5 s pause").tag(0.5)
                         Text("0.8 s pause").tag(0.8)
                         Text("1.1 s pause").tag(1.1)
                         Text("1.6 s pause").tag(1.6)
@@ -186,7 +201,25 @@ struct SettingsView: View {
                     Picker("Remembers for", selection: $settings.memoryMinutes) {
                         ForEach([1, 5, 15, 60], id: \.self) { Text("\($0) min").tag($0) }
                     }
-                    Toggle("Camera on words like \"look\"", isOn: $settings.lookWords)
+                    Toggle("Talk over a reply to stop it", isOn: $settings.talkOver)
+                    Toggle("Use the camera when needed", isOn: $settings.lookWords)
+                    if settings.lookWords {
+                        Toggle("Photo ready for every question", isOn: $settings.cameraReady)
+                        Toggle("Wider photos (2 s slower)", isOn: $settings.widePhotos)
+                    }
+                }
+
+                Section {
+                    Toggle("Claude Code on PC", isOn: $settings.usePC)
+                    if settings.usePC {
+                        TextField("Address (192.168.1.20 or my-mac.local)", text: $settings.pcAddress)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        SecureField("Token", text: $settings.pcToken)
+                    }
+                } header: { Text("Beta") } footer: {
+                    Text(settings.usePC
+                         ? "Run claude-meta on the computer (same Wi-Fi); it prints the address and token. The session there answers, with its own tools and memory."
+                         : "Off: the phone asks the Claude API directly.")
                 }
             }
             .navigationTitle("Settings")
