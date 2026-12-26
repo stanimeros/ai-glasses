@@ -13,9 +13,10 @@ final class Assistant: ObservableObject {
     @Published private(set) var heard = ""
     @Published private(set) var answer = ""
     @Published private(set) var problem: String?
-    /// The photo sent with the current question, and what has happened so far, for the screen.
+    /// The mic in use, for the logs.
+    private var mic = ""
+    /// The photo sent with the current question, for the screen.
     @Published private(set) var photo: UIImage?
-    @Published private(set) var steps: [String] = []
 
     let settings = Settings()
     let glasses = Glasses()
@@ -72,9 +73,11 @@ final class Assistant: ObservableObject {
         glasses.onTalk = { [weak self] in self?.press(look: false) }
         glasses.onLook = { [weak self] in self?.press(look: true) }
         listener.onPartial = { [weak self] in self?.partial($0) }
+        Audio.shared.onRouteChange = { [weak self] in self?.updateMic() }
         Task {
             if !(await Listener.authorize()) { problem = Listener.Failure.notAuthorized.errorDescription }
             do { try Audio.shared.activate(usePhone: settings.phoneAudio, cancelEcho: settings.talkOver) } catch { problem = "Audio" + ": \(error.localizedDescription)" }
+            updateMic()
             if glasses.isRegistered { glasses.connect() }
             if settings.alwaysOn && phase == .idle { start(look: false) }
         }
@@ -88,6 +91,12 @@ final class Assistant: ObservableObject {
             }.store(in: &watchers)
     }
 
+    private func updateMic() {
+        let name = Audio.shared.routeName
+        if name != mic { Log.turn("Mic: \(name)") }
+        mic = name
+    }
+
     private func alwaysOnChanged() {
         if settings.alwaysOn {
             if phase == .idle { start(look: false) }
@@ -99,6 +108,7 @@ final class Assistant: ObservableObject {
     private func audioChanged() {
         stop()
         do { try Audio.shared.activate(usePhone: settings.phoneAudio, cancelEcho: settings.talkOver) } catch { problem = "Audio: \(error.localizedDescription)" }
+        updateMic()
         if settings.alwaysOn { start(look: false) }
     }
 
@@ -294,7 +304,6 @@ final class Assistant: ObservableObject {
         problem = nil
         answer = ""
         photo = nil
-        steps = []
     }
 
     /// `continuing`: listening again by itself, so the last answer stays on screen until something is said.
@@ -340,7 +349,6 @@ final class Assistant: ObservableObject {
         if paused == nil { Audio.shared.tone(rising: false) } // a paused reply would hold it back
         let t0 = Date()
         Log.turn("Heard: «\(text)»")
-        if !text.isEmpty { steps.append("Heard") }
         guard !text.isEmpty else { phase = .idle; return .silent }
 
         phase = .thinking
@@ -348,7 +356,7 @@ final class Assistant: ObservableObject {
         var image = await snapshot?.value
         if image == nil && wantsImage && glasses.status == .connected { image = await glasses.photo(wide: settings.widePhotos) }
         guard !Task.isCancelled else { return .silent } // pressed again while the camera was starting
-        if let image { photo = UIImage(data: image); steps.append("Photo" + " \(image.count / 1024) KB") }
+        if let image { photo = UIImage(data: image) }
         if wantsImage { Log.turn("Photo: \(image.map { "\($0.count / 1024) KB" } ?? "none") after \(Log.ms(t0))") }
 
         // A language switch also starts a fresh conversation.
@@ -375,7 +383,6 @@ final class Assistant: ObservableObject {
         var firstText = true
         let usePC = settings.usePC
         let canLook = settings.lookWords && glasses.status == .connected && !wantsImage
-        steps.append(usePC ? "Sent to PC" : "Sent to Claude")
         if canLook && settings.cameraReady && !usePC { spare = Task { await glasses.photo(wide: settings.widePhotos) } }
         defer { if !Task.isCancelled { spare = nil } } // not needed after all
         let takePhoto: @MainActor () async -> Data? = { [weak self] in
@@ -386,7 +393,6 @@ final class Assistant: ObservableObject {
             guard !Task.isCancelled else { return nil }
             if let data {
                 self.photo = UIImage(data: data)
-                self.steps.append("Photo \(data.count / 1024) KB")
                 self.asking = text + photoNote
             }
             Log.turn("Photo: \(data.map { "\($0.count / 1024) KB" } ?? "none") after \(Log.ms(t0))")
@@ -398,7 +404,6 @@ final class Assistant: ObservableObject {
                 firstText = false
                 beginVoice()
                 Log.turn("First text after \(Log.ms(t0)) (\(usePC ? "PC" : claude.model.rawValue))")
-                self.steps.append("Answering" + " (\(Log.ms(t0)))")
             }
             self.answer += chunk
             self.voice.add(chunk)
@@ -415,9 +420,7 @@ final class Assistant: ObservableObject {
                 reply = try await PC(address: settings.pcAddress, token: settings.pcToken, language: language)
                     .reply(text: question, image: image, onText: onText)
             } else {
-                reply = try await claude.reply(history: history, text: question, image: image, mayIgnore: continuing, takePhoto: canLook ? takePhoto : nil, onSearch: { [weak self] in
-                    self?.steps.append("Searching the web")
-                }, onText: onText)
+                reply = try await claude.reply(history: history, text: question, image: image, mayIgnore: continuing, takePhoto: canLook ? takePhoto : nil, onText: onText)
             }
             guard !Task.isCancelled else { return .silent }
             // Keep the photo out of history: it's large and only mattered for this question.
@@ -435,7 +438,6 @@ final class Assistant: ObservableObject {
             Log.turn("Not for Claude, \(paused == nil ? "ignored" : "carrying on") after \(Log.ms(t0))")
             asking = nil
             if paused != nil { return resumePaused() }
-            steps.append("Ignored")
             phase = .idle
             return .silent
         } catch {

@@ -23,6 +23,7 @@ final class Audio {
             if held { player.pause() } else { player.play() }
         }
     }
+    var onRouteChange: (() -> Void)?
     private var pending = 0
     private var drained: [CheckedContinuation<Void, Never>] = []
 
@@ -31,7 +32,8 @@ final class Audio {
     }
 
     var routeName: String {
-        AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName ?? "—"
+        guard let input = AVAudioSession.sharedInstance().currentRoute.inputs.first else { return "No mic" }
+        return input.portType == .builtInMic ? "iPhone" : Self.isGlasses(input) ? "Glasses" : input.portName
     }
 
     private init() {
@@ -41,6 +43,7 @@ final class Audio {
             Task { @MainActor in
                 Audio.shared.lastRouteChange = Date()
                 Audio.shared.preferGlassesMic()
+                Audio.shared.onRouteChange?()
             }
         }
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in
@@ -91,9 +94,17 @@ final class Audio {
         player.play()
     }
 
+    /// The glasses among the Bluetooth headsets, so AirPods don't take over. Any headset if none looks like glasses.
+    private static func isGlasses(_ port: AVAudioSessionPortDescription) -> Bool {
+        let name = port.portName.lowercased()
+        return port.portType == .bluetoothHFP && ["ray-ban", "rayban", "meta", "oakley"].contains { name.contains($0) }
+    }
+
     func preferGlassesMic() {
         let s = AVAudioSession.sharedInstance()
-        guard !usePhone, !hasGlassesMic, let glasses = s.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else { return }
+        let inputs = s.availableInputs ?? []
+        guard !usePhone, let glasses = inputs.first(where: Self.isGlasses) ?? inputs.first(where: { $0.portType == .bluetoothHFP }),
+              s.currentRoute.inputs.first?.uid != glasses.uid else { return }
         try? s.setPreferredInput(glasses)
     }
 

@@ -84,7 +84,7 @@ struct Claude {
     /// With `takePhoto`, Claude can ask for a photo; the question is then sent again with the photo in it.
     /// With `mayIgnore`, it throws `NotForMe` when Claude decides it wasn't being spoken to.
     func reply(history: [[String: Any]], text: String, image: Data?, mayIgnore: Bool = false, takePhoto: (@MainActor () async -> Data?)? = nil,
-               onSearch: @escaping @MainActor () -> Void = {}, onText: @escaping @MainActor (String) -> Void) async throws -> String {
+               onText: @escaping @MainActor (String) -> Void) async throws -> String {
         var content: [[String: Any]] = []
         if let image {
             content.append(["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": image.base64EncodedString()]])
@@ -144,7 +144,6 @@ struct Claude {
             switch event["type"] as? String {
             case "content_block_start":
                 let block = event["content_block"] as? [String: Any]
-                if block?["type"] as? String == "server_tool_use" { await onSearch() }
                 if block?["type"] as? String == "tool_use", block?["name"] as? String == "ignore_speech" {
                     if full.isEmpty { throw NotForMe() }
                     break stream
@@ -173,7 +172,7 @@ struct Claude {
             try Task.checkCancellation()
             if !full.isEmpty { full += " "; await onText(" ") }
             return full + (try await reply(history: history, text: photo == nil ? text + "\n[The camera gave no photo.]" : text,
-                                           image: photo, onSearch: onSearch, onText: onText))
+                                           image: photo, onText: onText))
         }
         if stopReason == "refusal" && full.isEmpty {
             full = language == .greek ? "Δεν μπορώ να βοηθήσω με αυτό." : "I can't help with that."

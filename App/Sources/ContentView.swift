@@ -30,16 +30,12 @@ struct ContentView: View {
                     Image(uiImage: photo).resizable().scaledToFit()
                         .frame(maxHeight: 160).clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                if !assistant.steps.isEmpty {
-                    Text(assistant.steps.joined(separator: "  ›  "))
-                        .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
-                }
                 if !assistant.heard.isEmpty {
                     Text("«\(assistant.heard)»").font(.body).multilineTextAlignment(.center)
                 }
                 if !assistant.answer.isEmpty {
                     Text(assistant.answer).font(.callout).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center).lineLimit(8)
+                        .multilineTextAlignment(.center).lineLimit(4)
                 }
                 if let problem = assistant.problem {
                     Text(problem).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)
@@ -56,9 +52,9 @@ struct ContentView: View {
 
     private var caption: String {
         switch assistant.phase {
-        case .idle: return assistant.settings.alwaysOn ? "Paused. Tap to listen" : "Tap the glasses or here"
-        case .listening: return "Listening…"
-        case .thinking: return "Thinking…"
+        case .idle: return assistant.settings.alwaysOn ? "Paused" : "Tap to talk"
+        case .listening: return "Listening"
+        case .thinking: return "Thinking"
         case .speaking: return "Speaking"
         }
     }
@@ -124,11 +120,11 @@ private struct GlassesBadge: View {
 
     private var label: String {
         switch glasses.status {
-        case .off: return "Connect glasses"
+        case .off: return "Connect"
         case .needsApproval: return "Approve in Meta AI"
-        case .connecting: return "Connecting…"
+        case .connecting: return "Connecting"
         case .connected: return "Glasses"
-        case .failed(let why): return why
+        case .failed: return "Reconnect"
         }
     }
 
@@ -153,73 +149,58 @@ struct SettingsView: View {
                     Picker("Language", selection: $settings.language) {
                         ForEach(Language.allCases) { Text($0.name).tag($0) }
                     }
-                } footer: {
-                    Text("Language you speak in and Claude replies in.")
                 }
 
                 if !settings.usePC {
-                Section {
-                    SecureField("API key (sk-ant-…)", text: $settings.anthropicKey)
-                    Picker("Model", selection: $settings.model) {
-                        ForEach(ClaudeModel.allCases) { Text($0.name).tag($0) }
+                    Section("Claude") {
+                        SecureField("API key", text: $settings.anthropicKey)
+                        Picker("Model", selection: $settings.model) {
+                            ForEach(ClaudeModel.allCases) { Text($0.name).tag($0) }
+                        }
+                        Picker("Effort", selection: $settings.effort) {
+                            ForEach(Effort.allCases) { Text($0.name).tag($0) }
+                        }
+                        Toggle("Web search", isOn: $settings.webSearch)
                     }
-                    Picker("Effort", selection: $settings.effort) {
-                        ForEach(Effort.allCases) { Text($0.name).tag($0) }
-                    }
-                    Toggle("Web search", isOn: $settings.webSearch)
-                } header: { Text("Claude") } footer: {
-                    Text(settings.model.note)
-                }
                 }
 
-                Section {
-                    Picker("Speak and listen on", selection: $settings.phoneAudio) {
+                Section("Sound") {
+                    Picker("Mic & speaker", selection: $settings.phoneAudio) {
                         Text("Glasses").tag(false)
                         Text("iPhone").tag(true)
                     }
-                } header: { Text("Sound") } footer: {
-                    Text("iPhone uses its speaker and its mic; iOS can't combine it with the glasses' mic. The glasses' buttons and camera still work.")
                 }
 
-                Section {
+                Section("Voice") {
                     SecureField("ElevenLabs API key", text: $settings.elevenLabsKey)
                     Picker("Voice", selection: $settings.voice) {
                         ForEach(VoiceOption.elevenLabs(for: settings.language)) { Text($0.name).tag($0.id) }
                         Text(VoiceOption.apple.name).tag(VoiceOption.apple.id)
                     }
-                } header: { Text("Voice") } footer: {
-                    Text("Without an ElevenLabs key, Apple's voice speaks.")
                 }
 
                 Section("Conversation") {
-                    Picker("Stop listening after", selection: $settings.pause) {
-                        Text("0.5 s pause").tag(0.5)
-                        Text("0.8 s pause").tag(0.8)
-                        Text("1.1 s pause").tag(1.1)
-                        Text("1.6 s pause").tag(1.6)
+                    Picker("Pause to send", selection: $settings.pause) {
+                        ForEach([0.5, 0.8, 1.1, 1.6], id: \.self) { Text("\($0.formatted()) s").tag($0) }
                     }
-                    Picker("Remembers for", selection: $settings.memoryMinutes) {
+                    Picker("Memory", selection: $settings.memoryMinutes) {
                         ForEach([1, 5, 15, 60], id: \.self) { Text("\($0) min").tag($0) }
                     }
-                    Toggle("Talk over a reply to stop it", isOn: $settings.talkOver)
-                    Toggle("Use the camera when needed", isOn: $settings.lookWords)
+                    Toggle("Interrupt by voice", isOn: $settings.talkOver)
+                    Toggle("Auto photo", isOn: $settings.lookWords)
                     if settings.lookWords {
-                        Toggle("Photo ready for every question", isOn: $settings.cameraReady)
-                        Toggle("Wider photos (2 s slower)", isOn: $settings.widePhotos)
+                        Toggle("Instant photo", isOn: $settings.cameraReady)
+                        Toggle("Wide photo (+2 s)", isOn: $settings.widePhotos)
                     }
                 }
 
-                Section {
+                Section("Beta") {
                     Toggle("Claude Code on PC", isOn: $settings.usePC)
                     if settings.usePC {
-                        TextField("Address (192.168.1.20 or my-mac.local)", text: $settings.pcAddress)
+                        TextField("Address", text: $settings.pcAddress)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         SecureField("Token", text: $settings.pcToken)
                     }
-                } header: { Text("Beta") } footer: {
-                    Text(settings.usePC
-                         ? "Run claude-meta on the computer (same Wi-Fi); it prints the address and token. The session there answers, with its own tools and memory."
-                         : "Off: the phone asks the Claude API directly.")
                 }
             }
             .navigationTitle("Settings")

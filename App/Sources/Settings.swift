@@ -25,14 +25,6 @@ enum ClaudeModel: String, CaseIterable, Identifiable {
         }
     }
 
-    var note: String {
-        switch self {
-        case .haiku: return "Fastest and cheapest"
-        case .sonnet: return "Balance of speed and quality"
-        case .opus: return "Smarter, a bit slower"
-        }
-    }
-
     /// Server-side refusal fallback; Haiku has none.
     var hasFallback: Bool { self != .haiku }
 }
@@ -42,9 +34,9 @@ enum Effort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String {
         switch self {
-        case .low: return "Low (faster)"
+        case .low: return "Low"
         case .medium: return "Medium"
-        case .high: return "High (more careful)"
+        case .high: return "High"
         }
     }
 }
